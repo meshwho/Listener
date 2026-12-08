@@ -537,7 +537,7 @@ class MessageCard(QFrame):
         QApplication.clipboard().setText(text)
 
         try:
-            paste_into_chatgpt()
+            paste_into_chatgpt(text, int(self.window().winId()))
         except Exception as e:
             QMessageBox.warning(
                 self,

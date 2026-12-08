@@ -19,6 +19,8 @@ python -m PyInstaller ^
     --hidden-import comtypes.client ^
     --hidden-import win32gui ^
     --hidden-import win32process ^
+    --hidden-import win32clipboard ^
+    --hidden-import win32api ^
     --copy-metadata huggingface_hub ^
     main.py
 

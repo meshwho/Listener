@@ -5,14 +5,37 @@ clipboard available for manual paste.
 """
 
 
-def paste_into_chatgpt():
+def paste_into_chatgpt(text, owner_hwnd):
     # Lazy imports: a missing automation dependency must not prevent
     # Listener from starting or transcribing audio.
     import psutil
     import win32gui
     import win32process
+    import win32clipboard
+    import win32api
+    import win32con
+    from time import monotonic, sleep
     from pywinauto import Desktop
-    from pywinauto.keyboard import send_keys
+
+    # Publish actual Unicode text to the Windows clipboard rather than
+    # relying on Qt's potentially delayed OLE clipboard rendering.
+    deadline = monotonic() + 1.0
+    while True:
+        try:
+            win32clipboard.OpenClipboard(owner_hwnd)
+            break
+        except Exception as e:
+            if monotonic() >= deadline:
+                raise RuntimeError("Буфер обмена Windows занят.") from e
+            sleep(0.05)
+
+    try:
+        win32clipboard.EmptyClipboard()
+        win32clipboard.SetClipboardText(text, win32con.CF_UNICODETEXT)
+        if win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT) != text:
+            raise RuntimeError("Не удалось проверить текст в буфере обмена.")
+    finally:
+        win32clipboard.CloseClipboard()
 
     handles = []
 
@@ -84,7 +107,6 @@ def paste_into_chatgpt():
 
     # A WebView composer may expose a parent element while its editable
     # child actually owns keyboard focus. Allow either, not unrelated controls.
-    from time import monotonic, sleep
     from pywinauto.uia_defines import IUIA
 
     uia = IUIA().iuia
@@ -133,7 +155,33 @@ def paste_into_chatgpt():
                 "Щёлкните по полю ввода и вставьте текст вручную."
             )
 
-    # Check again immediately before pasting; never submit automatically.
+    # Use a real click even if UIA SetFocus reported success: WebView
+    # editors can require pointer activation to accept clipboard input.
+    if win32gui.GetForegroundWindow() != hwnd:
+        raise RuntimeError("Фокус окна ChatGPT потерян.")
+    field.click_input()
+    if not wait_for_focus(1.5):
+        raise RuntimeError("Не удалось активировать редактор ChatGPT.")
+
+    # Do not inject keys while the user is holding a modifier.
+    deadline = monotonic() + 1.0
+    modifiers = (win32con.VK_CONTROL, win32con.VK_SHIFT, win32con.VK_MENU,
+                 win32con.VK_LWIN, win32con.VK_RWIN)
+    while any(win32api.GetAsyncKeyState(key) & 0x8000 for key in modifiers):
+        if monotonic() >= deadline:
+            raise RuntimeError("Отпустите клавиши Ctrl, Shift, Alt или Win.")
+        sleep(0.05)
+
     if not composer_has_focus():
         raise RuntimeError("Фокус поля ввода ChatGPT потерян.")
-    send_keys("^v")
+
+    # Send virtual-key Ctrl+V instead of a Unicode packet for the letter V.
+    # Never send Enter; the user reviews and submits the message manually.
+    win32api.keybd_event(win32con.VK_CONTROL, 0, 0, 0)
+    try:
+        win32api.keybd_event(0x56, 0, 0, 0)
+        win32api.keybd_event(0x56, 0, win32con.KEYEVENTF_KEYUP, 0)
+    finally:
+        win32api.keybd_event(
+            win32con.VK_CONTROL, 0, win32con.KEYEVENTF_KEYUP, 0
+        )
