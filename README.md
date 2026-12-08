@@ -1,0 +1,62 @@
+# Listener
+
+A lightweight Windows desktop app for local, near-real-time speech transcription using Faster Whisper and NVIDIA CUDA. No API key required.
+
+**[Download the latest Windows release](https://github.com/meshwho/Listener/releases/latest)**
+
+## Features
+
+- Transcribe system audio or microphone input.
+- Live text previews or transcription after each phrase.
+- Chat-style history with configurable retention and one-click copying.
+- Manual phrase splitting without stopping audio capture.
+- Multilingual recognition with Whisper Large V3 Turbo.
+- Automatic model download and NVIDIA/CUDA startup diagnostics.
+
+## Requirements
+
+- Windows 10/11 (64-bit).
+- Compatible NVIDIA GPU and up-to-date NVIDIA graphics driver.
+- Compatible CUDA 12 cuBLAS and cuDNN 9 libraries.
+- Internet access for the initial model download (approximately 1.6 GB, plus space for the app and cache).
+
+CPU-only operation is not currently supported.
+
+## Quick start
+
+1. Download the Windows ZIP from [Releases](https://github.com/meshwho/Listener/releases/latest).
+2. Extract the entire archive, keeping `_internal` and `cuda` alongside `WhisperLive.exe`.
+3. Launch `WhisperLive.exe`. No separate Python installation is required.
+4. Open Settings (`Настройки`) to choose the audio source, language, transcription mode and history limit.
+5. Click Start (`Начать`). The app checks CUDA and downloads the model if it is missing. Subsequent sessions reuse the local cache.
+6. Use New phrase (`Новая фраза`) to finish the current message without stopping capture.
+
+If CUDA initialization fails, check the bundled libraries and install or update the [NVIDIA driver](https://www.nvidia.com/Download/index.aspx).
+
+## Run from source
+
+With Python 3.11 installed, open PowerShell:
+
+```powershell
+git clone https://github.com/meshwho/Listener.git
+cd Listener
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+Place the compatible NVIDIA runtime DLLs in the `cuda\` directory beside `main.py`, or make them available on your system. Then run:
+
+```powershell
+python main.py
+```
+
+To build a Windows executable, install PyInstaller (`pip install pyinstaller`) and run `.\build.bat`. Keep the complete output directory `dist\WhisperLive` together.
+
+## Privacy
+
+Audio transcription runs locally. An internet connection is needed for the initial model download; no audio is sent to a transcription API. Transcript history is stored locally and can be cleared in the app. Only record audio when you have permission to do so.
+
+## License
+
+Listener's own source code is licensed under the [MIT License](LICENSE). Third-party libraries, NVIDIA runtime components and model weights retain their respective licenses and redistribution terms.
