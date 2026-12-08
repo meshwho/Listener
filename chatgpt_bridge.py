@@ -1,11 +1,12 @@
 """Paste a user-selected transcript into an open ChatGPT desktop composer.
 
-Never submits the message. If the target cannot be verified, leave the
-clipboard available for manual paste.
+Optionally submits the selected text when the user enables auto-send.
+If the target or inserted text cannot be verified, leave the clipboard
+available for manual paste.
 """
 
 
-def paste_into_chatgpt(text, owner_hwnd):
+def paste_into_chatgpt(text, owner_hwnd, auto_send=False):
     # Lazy imports: a missing automation dependency must not prevent
     # Listener from starting or transcribing audio.
     import psutil
@@ -176,7 +177,7 @@ def paste_into_chatgpt(text, owner_hwnd):
         raise RuntimeError("Фокус поля ввода ChatGPT потерян.")
 
     # Send virtual-key Ctrl+V instead of a Unicode packet for the letter V.
-    # Never send Enter; the user reviews and submits the message manually.
+    # Only send Enter if explicitly enabled and the inserted text is verified.
     win32api.keybd_event(win32con.VK_CONTROL, 0, 0, 0)
     try:
         win32api.keybd_event(0x56, 0, 0, 0)
@@ -185,3 +186,59 @@ def paste_into_chatgpt(text, owner_hwnd):
         win32api.keybd_event(
             win32con.VK_CONTROL, 0, win32con.KEYEVENTF_KEYUP, 0
         )
+
+
+    if not auto_send:
+        return
+
+    def normalize(value):
+        return str(value).replace("\r\n", "\n").replace("\r", "\n").strip()
+
+    def composer_matches_text():
+        # WebView versions expose the composer via ValuePattern,
+        # TextPattern, or a nested editable element.
+        elements = [field]
+        try:
+            elements.extend(
+                child for child in field.descendants()
+                if child.element_info.control_type in ("Edit", "Document")
+            )
+        except Exception:
+            pass
+
+        for element in elements:
+            try:
+                if normalize(element.iface_value.CurrentValue) == normalize(text):
+                    return True
+            except Exception:
+                pass
+            try:
+                value = element.iface_text.DocumentRange.GetText(-1)
+                if normalize(value) == normalize(text):
+                    return True
+            except Exception:
+                pass
+        return False
+
+    # Wait for asynchronous paste and verify the whole draft before sending.
+    # This avoids submitting an unrelated or pre-existing draft.
+    deadline = monotonic() + 2.0
+    while monotonic() < deadline:
+        if not composer_has_focus():
+            raise RuntimeError("Фокус ChatGPT потерян. Автоотправка отменена.")
+        if composer_matches_text():
+            break
+        sleep(0.1)
+    else:
+        raise RuntimeError(
+            "Не удалось подтвердить текст в поле ChatGPT. "
+            "Автоотправка отменена; проверьте поле и отправьте вручную."
+        )
+
+    if not composer_has_focus() or any(
+        win32api.GetAsyncKeyState(key) & 0x8000 for key in modifiers
+    ):
+        raise RuntimeError("Автоотправка отменена: фокус или клавиши изменились.")
+
+    win32api.keybd_event(win32con.VK_RETURN, 0, 0, 0)
+    win32api.keybd_event(win32con.VK_RETURN, 0, win32con.KEYEVENTF_KEYUP, 0)

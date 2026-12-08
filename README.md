@@ -46,7 +46,7 @@ To build a Windows executable, install PyInstaller (`pip install pyinstaller`) a
 
 ## ChatGPT desktop integration (source version)
 
-Open one ChatGPT desktop window and select a conversation. Click `В ChatGPT` on a transcript card to paste its text into the composer. Review and send the message yourself. If the composer cannot be detected, the text remains on the clipboard for manual paste. This is experimental Windows UI automation; compatibility depends on the ChatGPT app version. No API key is required. Text sent to ChatGPT is handled by that service.
+Open one ChatGPT desktop window and select a conversation. Click `В ChatGPT` on a transcript card to paste its text into the composer. By default, review and send the message yourself. Enable `ChatGPT: сразу отправлять сообщение` in Settings to automatically submit after the app verifies the inserted text. If verification fails, send manually. If the composer cannot be detected, the text remains on the clipboard for manual paste. This is experimental Windows UI automation; compatibility depends on the ChatGPT app version. No API key is required. Text sent to ChatGPT is handled by that service.
 
 ## Privacy
 

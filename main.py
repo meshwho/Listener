@@ -171,6 +171,18 @@ QPushButton#chatgptButton:hover {
     background-color: #21945f;
 }
 
+QPushButton#autoSendToggle {
+    min-width: 68px;
+    padding: 5px 10px;
+    border-radius: 12px;
+    background-color: #343434;
+}
+
+QPushButton#autoSendToggle:checked {
+    background-color: #18794e;
+    border: 1px solid #21945f;
+}
+
 QPushButton#latest {
     font-size: 12px;
     padding: 5px 10px;
@@ -325,6 +337,29 @@ class SettingsDialog(QDialog):
             "Интервал обновления", self.interval
         )
 
+        self.chatgpt_auto_send = QPushButton()
+        self.chatgpt_auto_send.setObjectName("autoSendToggle")
+        self.chatgpt_auto_send.setCheckable(True)
+        self.chatgpt_auto_send.setChecked(
+            settings.value("chatgpt_auto_send", False, type=bool)
+        )
+        self.chatgpt_auto_send.setText(
+            "Вкл" if self.chatgpt_auto_send.isChecked() else "Выкл"
+        )
+        self.chatgpt_auto_send.toggled.connect(
+            lambda checked: self.chatgpt_auto_send.setText(
+                "Вкл" if checked else "Выкл"
+            )
+        )
+        self.chatgpt_auto_send.setToolTip(
+            "При нажатии В ChatGPT сразу отправить выбранный текст. "
+            "Если выключено, только вставить текст."
+        )
+        layout.addRow(
+            "ChatGPT: сразу отправлять сообщение",
+            self.chatgpt_auto_send
+        )
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save |
             QDialogButtonBox.StandardButton.Cancel
@@ -371,6 +406,10 @@ class SettingsDialog(QDialog):
 
         settings.setValue(
             "preview_interval", self.interval.value()
+        )
+
+        settings.setValue(
+            "chatgpt_auto_send", self.chatgpt_auto_send.isChecked()
         )
 
         settings.sync()
@@ -433,7 +472,8 @@ class MessageCard(QFrame):
         self.chatgpt_button = QPushButton("В ChatGPT")
         self.chatgpt_button.setObjectName("chatgptButton")
         self.chatgpt_button.setToolTip(
-            "Вставить текст в открытую беседу ChatGPT без отправки"
+            "Передать текст в открытую беседу ChatGPT. "
+            "Автоотправка зависит от настроек."
         )
         self.chatgpt_button.clicked.connect(self.send_to_chatgpt)
 
@@ -537,7 +577,14 @@ class MessageCard(QFrame):
         QApplication.clipboard().setText(text)
 
         try:
-            paste_into_chatgpt(text, int(self.window().winId()))
+            auto_send = self.window().settings.value(
+                "chatgpt_auto_send", False, type=bool
+            )
+            paste_into_chatgpt(
+                text,
+                int(self.window().winId()),
+                auto_send=auto_send
+            )
         except Exception as e:
             QMessageBox.warning(
                 self,
