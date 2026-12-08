@@ -6,6 +6,67 @@ available for manual paste.
 """
 
 
+# Cache only native window identity, not UI Automation elements. The latter
+# may become stale when the user changes chats or ChatGPT redraws its editor.
+_cached_window = None
+_CHATGPT_PROCESSES = {"chatgpt.exe", "chatgpt classic.exe"}
+
+
+def _get_chatgpt_window(psutil, win32gui, win32process):
+    global _cached_window
+
+    def identity(hwnd):
+        try:
+            if not win32gui.IsWindow(hwnd):
+                return None
+            if not win32gui.IsWindowVisible(hwnd):
+                return None
+            if "chatgpt" not in win32gui.GetWindowText(hwnd).lower():
+                return None
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            process = psutil.Process(pid)
+            if process.name().lower() not in _CHATGPT_PROCESSES:
+                return None
+            # Creation time also guards against PID and HWND reuse.
+            return (hwnd, pid, process.create_time())
+        except Exception:
+            return None
+
+    cached = _cached_window
+    if cached is not None and identity(cached[0]) != cached:
+        cached = None
+        _cached_window = None
+
+    matches = [cached] if cached is not None else []
+
+    def check_window(hwnd, _):
+        # A verified cached window is not resolved again. Keep the cheap
+        # top-level window check to detect newly opened ChatGPT windows.
+        if cached is not None and hwnd == cached[0]:
+            return True
+        candidate = identity(hwnd)
+        if candidate is not None:
+            matches.append(candidate)
+        return True
+
+    win32gui.EnumWindows(check_window, None)
+
+    if len(matches) != 1:
+        _cached_window = None
+        if not matches:
+            raise RuntimeError("Откройте приложение ChatGPT для Windows.")
+        raise RuntimeError("Оставьте открытым одно окно ChatGPT.")
+
+    chosen = matches[0]
+    # The window may have closed while enumeration was in progress.
+    if identity(chosen[0]) != chosen:
+        _cached_window = None
+        raise RuntimeError("Окно ChatGPT изменилось. Повторите действие.")
+
+    _cached_window = chosen
+    return chosen
+
+
 def paste_into_chatgpt(text, owner_hwnd, auto_send=False):
     # Lazy imports: a missing automation dependency must not prevent
     # Listener from starting or transcribing audio.
@@ -38,31 +99,9 @@ def paste_into_chatgpt(text, owner_hwnd, auto_send=False):
     finally:
         win32clipboard.CloseClipboard()
 
-    handles = []
-
-    def find_window(hwnd, _):
-        if not win32gui.IsWindowVisible(hwnd):
-            return True
-        title = win32gui.GetWindowText(hwnd)
-        if "chatgpt" not in title.lower():
-            return True
-        try:
-            _, pid = win32process.GetWindowThreadProcessId(hwnd)
-            process_name = psutil.Process(pid).name().lower()
-        except (psutil.Error, OSError):
-            return True
-        if process_name in ("chatgpt.exe", "chatgpt classic.exe"):
-            handles.append(hwnd)
-        return True
-
-    win32gui.EnumWindows(find_window, None)
-
-    if not handles:
-        raise RuntimeError("Откройте приложение ChatGPT для Windows.")
-    if len(handles) != 1:
-        raise RuntimeError("Оставьте открытым одно окно ChatGPT.")
-
-    hwnd = handles[0]
+    hwnd, expected_pid, expected_created = _get_chatgpt_window(
+        psutil, win32gui, win32process
+    )
     window = Desktop(backend="uia").window(handle=hwnd).wrapper_object()
 
     if win32gui.IsIconic(hwnd):
@@ -117,6 +156,11 @@ def paste_into_chatgpt(text, owner_hwnd, auto_send=False):
         if win32gui.GetForegroundWindow() != hwnd:
             return False
         try:
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            if pid != expected_pid:
+                return False
+            if psutil.Process(pid).create_time() != expected_created:
+                return False
             if target.CurrentHasKeyboardFocus:
                 return True
             focused = uia.GetFocusedElement()
