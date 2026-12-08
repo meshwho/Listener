@@ -1,6 +1,7 @@
 
 import os
 import sys
+import ctypes
 
 from pathlib import Path
 from queue import Queue, Empty
@@ -36,7 +37,12 @@ import numpy as np
 import pyaudiowpatch as pyaudio
 
 from scipy.signal import resample_poly
+os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", "120")
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+
+import ctranslate2
 from faster_whisper import WhisperModel
+from faster_whisper.utils import download_model
 from PySide6.QtCore import QThread, Signal
 
 
@@ -133,20 +139,158 @@ class Transcriber(QThread):
     # ЗАГРУЗКА МОДЕЛИ
     # ==================================================
 
+    def check_environment(self):
+        self.status.emit("Проверка драйвера NVIDIA и CUDA...")
+
+        # Keep loaded DLLs alive for the lifetime of the worker.
+        self.cuda_handles = []
+        try:
+            self.cuda_handles.append(ctypes.WinDLL("nvcuda.dll"))
+        except OSError as e:
+            raise RuntimeError(
+                "Не удалось загрузить драйвер NVIDIA (nvcuda.dll).\n"
+                "Установите или обновите драйвер NVIDIA:\n"
+                "https://www.nvidia.com/Download/index.aspx\n\n"
+                f"Подробности: {e}"
+            ) from e
+
+        self.status.emit("Проверка библиотек CUDA и cuDNN...")
+
+        for dll in (
+            "cublas64_12.dll",
+            "cublasLt64_12.dll",
+            "cudnn64_9.dll",
+        ):
+            bundled = cuda_dir / dll
+            try:
+                self.cuda_handles.append(
+                    ctypes.WinDLL(str(bundled) if bundled.is_file() else dll)
+                )
+            except OSError as e:
+                raise RuntimeError(
+                    f"Не удалось загрузить {dll} или её зависимость.\n\n"
+                    "Распакуйте весь архив приложения, включая папку cuda. "
+                    "Требуются совместимые cuBLAS для CUDA 12 и cuDNN 9.\n\n"
+                    f"Подробности: {e}"
+                ) from e
+
+        try:
+            count = ctranslate2.get_cuda_device_count()
+            if count < 1:
+                raise RuntimeError(
+                    "Совместимая видеокарта NVIDIA не обнаружена."
+                )
+            compute_types = ctranslate2.get_supported_compute_types("cuda")
+        except Exception as e:
+            raise RuntimeError(
+                "CUDA недоступна. Проверьте видеокарту и драйвер NVIDIA.\n"
+                "https://www.nvidia.com/Download/index.aspx\n\n"
+                f"Подробности: {e}"
+            ) from e
+
+        for compute_type in ("float16", "int8_float16", "int8", "float32"):
+            if compute_type in compute_types:
+                return compute_type
+
+        raise RuntimeError(
+            "Видеокарта не поддерживает необходимые режимы вычислений."
+        )
+
     def load_model(self):
+        if self.model is not None:
+            return
 
-        if self.model is None:
+        compute_type = self.check_environment()
+        if self.stop_event.is_set():
+            return
 
+        model_name = "large-v3-turbo"
+        required_files = (
+            "model.bin",
+            "config.json",
+            "tokenizer.json",
+            "vocabulary.json",
+            "preprocessor_config.json",
+        )
+
+        def complete_model(path):
+            folder = Path(path)
+            return all(
+                (folder / name).is_file()
+                and (folder / name).stat().st_size > 0
+                for name in required_files
+            )
+
+        self.status.emit("Поиск локальной модели...")
+        model_path = None
+        try:
+            cached_path = download_model(model_name, local_files_only=True)
+            if complete_model(cached_path):
+                model_path = cached_path
+        except Exception:
+            # A missing or incomplete cache requires a download.
+            pass
+
+        if self.stop_event.is_set():
+            return
+
+        if model_path is None:
             self.status.emit(
-                "Загрузка Whisper..."
+                "Скачивание Whisper Large V3 Turbo (около 1,6 ГБ)..."
+            )
+            try:
+                model_path = download_model(model_name, local_files_only=False)
+                if not complete_model(model_path):
+                    raise RuntimeError("Не все файлы модели были скачаны.")
+            except Exception as e:
+                if self.stop_event.is_set():
+                    return
+                raise RuntimeError(
+                    "Не удалось скачать модель Whisper.\n\n"
+                    "Проверьте подключение к интернету, доступ к Hugging Face "
+                    "и свободное место на диске. Затем повторите запуск.\n\n"
+                    f"Подробности: {e}"
+                ) from e
+
+        if self.stop_event.is_set():
+            return
+
+        self.status.emit(f"Загрузка модели в GPU ({compute_type})...")
+        try:
+            model = WhisperModel(
+                model_path,
+                device="cuda",
+                compute_type=compute_type,
+                local_files_only=True,
             )
 
-            self.model = WhisperModel(
-                "large-v3-turbo",
-                device="cuda",
-                compute_type="float16",
-                local_files_only=True
+            if self.stop_event.is_set():
+                return
+
+            # Consume the generator to exercise actual GPU inference,
+            # not just model construction. No audio is recorded or sent.
+            self.status.emit("Тестирование Whisper...")
+            segments, _ = model.transcribe(
+                np.zeros(16000, dtype=np.float32),
+                language="en",
+                beam_size=1,
+                vad_filter=False,
+                without_timestamps=True,
             )
+            list(segments)
+            self.model = model
+        except Exception as e:
+            self.model = None
+            if self.stop_event.is_set():
+                return
+            raise RuntimeError(
+                "Не удалось запустить Whisper на GPU.\n\n"
+                "Проверьте драйвер NVIDIA, библиотеки CUDA и cuDNN "
+                "и доступную видеопамять.\n\n"
+                f"Подробности: {e}"
+            ) from e
+
+        self.status.emit("Whisper готов к работе")
 
     # ==================================================
     # РАСПОЗНАВАНИЕ
