@@ -44,6 +44,10 @@ python main.py
 
 To build a Windows executable, install PyInstaller (`pip install pyinstaller`) and run `.\build.bat`. Keep the complete output directory `dist\WhisperLive` together.
 
+## ChatGPT desktop integration (source version)
+
+Open one ChatGPT desktop window and select a conversation. Click `В ChatGPT` on a transcript card to paste its text into the composer. Review and send the message yourself. If the composer cannot be detected, the text remains on the clipboard for manual paste. This is experimental Windows UI automation; compatibility depends on the ChatGPT app version. No API key is required. Text sent to ChatGPT is handled by that service.
+
 ## Privacy
 
 Audio transcription runs locally. An internet connection is needed for the initial model download; no audio is sent to a transcription API. Transcript history is stored locally and can be cleared in the app. Only record audio when you have permission to do so.

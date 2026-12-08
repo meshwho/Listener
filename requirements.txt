@@ -3,3 +3,6 @@ PySide6
 PyAudioWPatch
 numpy
 scipy
+pywinauto
+psutil
+pywin32

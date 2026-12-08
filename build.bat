@@ -15,6 +15,10 @@ python -m PyInstaller ^
     --collect-all pyaudiowpatch ^
     --collect-all onnxruntime ^
     --collect-all av ^
+    --collect-all pywinauto ^
+    --hidden-import comtypes.client ^
+    --hidden-import win32gui ^
+    --hidden-import win32process ^
     --copy-metadata huggingface_hub ^
     main.py
 

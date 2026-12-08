@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from transcriber import Transcriber
+from chatgpt_bridge import paste_into_chatgpt
 
 
 STYLE = """
@@ -157,6 +158,17 @@ QComboBox, QSpinBox, QDoubleSpinBox {
 QPushButton#copyMessage {
     font-size: 11px;
     padding: 4px 8px;
+}
+
+QPushButton#chatgptButton {
+    background-color: #18794e;
+    border: none;
+    font-size: 11px;
+    padding: 4px 8px;
+}
+
+QPushButton#chatgptButton:hover {
+    background-color: #21945f;
 }
 
 QPushButton#latest {
@@ -418,9 +430,17 @@ class MessageCard(QFrame):
             self.copy_text
         )
 
+        self.chatgpt_button = QPushButton("В ChatGPT")
+        self.chatgpt_button.setObjectName("chatgptButton")
+        self.chatgpt_button.setToolTip(
+            "Вставить текст в открытую беседу ChatGPT без отправки"
+        )
+        self.chatgpt_button.clicked.connect(self.send_to_chatgpt)
+
         self.header.addWidget(self.title_label)
         self.header.addStretch()
         self.header.addWidget(self.copy_button)
+        self.header.addWidget(self.chatgpt_button)
 
         self.body = QLabel()
 
@@ -508,6 +528,23 @@ class MessageCard(QFrame):
         QApplication.clipboard().setText(
             self.body.text()
         )
+
+    def send_to_chatgpt(self):
+        text = self.body.text().strip()
+        if not text:
+            return
+
+        QApplication.clipboard().setText(text)
+
+        try:
+            paste_into_chatgpt()
+        except Exception as e:
+            QMessageBox.warning(
+                self,
+                "ChatGPT",
+                f"{e}\n\nТекст сохранён в буфере обмена. "
+                "Его можно вставить вручную."
+            )
 
     def fit_height(self, width):
 
