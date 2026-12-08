@@ -4,15 +4,6 @@ A lightweight Windows desktop app for local, near-real-time speech transcription
 
 **[Download the latest Windows release](https://github.com/meshwho/Listener/releases/latest)**
 
-## Features
-
-- Transcribe system audio or microphone input.
-- Live text previews or transcription after each phrase.
-- Chat-style history with configurable retention and one-click copying.
-- Manual phrase splitting without stopping audio capture.
-- Multilingual recognition with Whisper Large V3 Turbo.
-- Automatic model download and NVIDIA/CUDA startup diagnostics.
-
 ## Requirements
 
 - Windows 10/11 (64-bit).
