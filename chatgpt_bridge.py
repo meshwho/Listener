@@ -81,13 +81,59 @@ def paste_into_chatgpt():
         )
 
     field = candidates[0]
-    field.set_focus()
 
-    # Do not paste into an arbitrary focused application or control.
-    if win32gui.GetForegroundWindow() != hwnd:
-        raise RuntimeError("Не удалось активировать окно ChatGPT.")
-    if not field.element_info.element.CurrentHasKeyboardFocus:
-        raise RuntimeError("Не удалось активировать поле ввода ChatGPT.")
+    # A WebView composer may expose a parent element while its editable
+    # child actually owns keyboard focus. Allow either, not unrelated controls.
+    from time import monotonic, sleep
+    from pywinauto.uia_defines import IUIA
 
-    # The user reviews the draft and presses Enter manually.
+    uia = IUIA().iuia
+    target = field.element_info.element
+
+    def composer_has_focus():
+        if win32gui.GetForegroundWindow() != hwnd:
+            return False
+        try:
+            if target.CurrentHasKeyboardFocus:
+                return True
+            focused = uia.GetFocusedElement()
+            walker = uia.RawViewWalker
+            for _ in range(64):
+                if not focused:
+                    return False
+                if uia.CompareElements(focused, target):
+                    return True
+                focused = walker.GetParentElement(focused)
+        except Exception:
+            return False
+        return False
+
+    def wait_for_focus(timeout):
+        deadline = monotonic() + timeout
+        while monotonic() < deadline:
+            if composer_has_focus():
+                return True
+            sleep(0.05)
+        return composer_has_focus()
+
+    try:
+        field.set_focus()
+    except Exception:
+        # Some WebView elements do not implement UIA SetFocus reliably.
+        pass
+
+    if not wait_for_focus(0.5):
+        if win32gui.GetForegroundWindow() != hwnd:
+            raise RuntimeError("Не удалось активировать окно ChatGPT.")
+        # A real click gives the embedded editor time to receive focus.
+        field.click_input()
+        if not wait_for_focus(1.5):
+            raise RuntimeError(
+                "Не удалось активировать поле ввода ChatGPT после клика. "
+                "Щёлкните по полю ввода и вставьте текст вручную."
+            )
+
+    # Check again immediately before pasting; never submit automatically.
+    if not composer_has_focus():
+        raise RuntimeError("Фокус поля ввода ChatGPT потерян.")
     send_keys("^v")
