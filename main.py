@@ -1,6 +1,7 @@
 
 import sys
 import json
+from math import log10
 
 from datetime import datetime
 
@@ -11,8 +12,11 @@ from PySide6.QtCore import (
     QEvent,
     QPropertyAnimation,
     QEasingCurve,
-    QAbstractAnimation
+    QAbstractAnimation,
+    QRectF
 )
+
+from PySide6.QtGui import QColor, QPainter
 
 from PySide6.QtWidgets import (
     QApplication,
@@ -178,6 +182,7 @@ QFrame#headerPanel {
 }
 
 QFrame#footerPanel,
+QFrame#audioLevelPanel,
 QFrame#selectionPanel {
     background-color: #202020;
     border: 1px solid #343434;
@@ -819,6 +824,75 @@ class MessageCard(QFrame):
 # ГЛАВНОЕ ОКНО
 # ==================================================
 
+class AudioLevelMeter(QWidget):
+    """Segmented RMS meter on a -80 to 0 dBFS scale."""
+
+    MIN_DB = -80.0
+    SEGMENTS = 40
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.level = 0.0
+        self.threshold = 0.008
+        self.setMinimumWidth(100)
+        self.setFixedHeight(24)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        self.setAccessibleName("Уровень входного звука")
+        self.setToolTip(
+            "Уровень RMS в dBFS. Белая метка — порог распознавания. "
+            "Зелёный — обычный уровень, жёлтый — высокий, "
+            "красный — близкий к полной шкале."
+        )
+
+    @classmethod
+    def to_db(cls, rms):
+        return max(cls.MIN_DB, min(0.0, 20.0 * log10(max(rms, 1e-8))))
+
+    def set_level(self, rms):
+        rms = max(0.0, min(1.0, float(rms)))
+        if rms != self.level:
+            self.level = rms
+            self.update()
+
+    def set_threshold(self, threshold):
+        self.threshold = max(0.0, min(1.0, float(threshold)))
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+
+        left = 1.0
+        width = max(1.0, self.width() - 2.0)
+        step = width / self.SEGMENTS
+        gap = min(2.5, step * 0.32)
+        level_db = self.to_db(self.level)
+        for i in range(self.SEGMENTS):
+            segment_db = self.MIN_DB + (i + 1) * (-self.MIN_DB) / self.SEGMENTS
+            if level_db < segment_db:
+                color = "#383838"
+            elif segment_db > -4.0:
+                color = "#d95d63"
+            elif segment_db > -14.0:
+                color = "#d7a83f"
+            else:
+                color = "#38a579"
+            painter.setBrush(QColor(color))
+            painter.drawRoundedRect(
+                QRectF(left + i * step, 5.0, max(0.5, step - gap), 14.0),
+                1.5, 1.5
+            )
+
+        # Draw threshold independently from the active segments.
+        fraction = (self.to_db(self.threshold) - self.MIN_DB) / (-self.MIN_DB)
+        x = max(left, min(left + width - 1.0, left + fraction * width))
+        painter.fillRect(QRectF(x - 0.75, 1.0, 1.5, 22.0), QColor("#f2f2f2"))
+        painter.end()
+
+
 class MainWindow(QWidget):
 
     def __init__(self):
@@ -855,6 +929,13 @@ class MainWindow(QWidget):
         self.setup_scrolling()
 
         self.worker = Transcriber()
+
+        # Poll only the latest capture level, without queuing UI events
+        # for every audio block while the GUI is busy.
+        self.audio_level_timer = QTimer(self)
+        self.audio_level_timer.setInterval(80)
+        self.audio_level_timer.timeout.connect(self.update_audio_level)
+        self.audio_level_timer.start()
 
         self.worker.message.connect(
             self.add_message
@@ -998,6 +1079,32 @@ class MainWindow(QWidget):
         self.reset_selection_button.setEnabled(False)
         root.addWidget(self.selection_panel)
         self.selection_panel.hide()
+
+        # Индикатор входного звука
+        audio_panel = QFrame()
+        audio_panel.setObjectName("audioLevelPanel")
+        audio_row = QHBoxLayout(audio_panel)
+        audio_row.setContentsMargins(12, 7, 12, 7)
+        audio_row.setSpacing(10)
+        audio_label = QLabel("Уровень звука")
+        audio_label.setStyleSheet("color: #c3c3c3; font-size: 12px;")
+        self.audio_meter = AudioLevelMeter()
+        self.audio_meter.set_threshold(
+            float(self.settings.value("threshold", 0.008))
+        )
+        self.audio_level_label = QLabel("−∞ dBFS")
+        self.audio_level_label.setFixedWidth(76)
+        self.audio_level_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.audio_level_label.setStyleSheet("color: #a5a5a5; font-size: 12px;")
+        self.audio_threshold_label = QLabel()
+        self.audio_threshold_label.setStyleSheet("color: #a5a5a5; font-size: 12px;")
+        self.audio_threshold_label.setToolTip("Белая отметка на шкале — текущий порог RMS.")
+        self.update_audio_threshold()
+        audio_row.addWidget(audio_label)
+        audio_row.addWidget(self.audio_meter, 1)
+        audio_row.addWidget(self.audio_level_label)
+        audio_row.addWidget(self.audio_threshold_label)
+        root.addWidget(audio_panel)
 
         # Строка статуса
 
@@ -1898,6 +2005,7 @@ class MainWindow(QWidget):
                 return
 
         dialog.save(self.settings)
+        self.update_audio_threshold()
 
         self.trim_history()
 
@@ -1910,6 +2018,18 @@ class MainWindow(QWidget):
     # ==================================================
     # УПРАВЛЕНИЕ РАСПОЗНАВАНИЕМ
     # ==================================================
+
+    def update_audio_threshold(self):
+        threshold = float(self.settings.value("threshold", 0.008))
+        self.audio_meter.set_threshold(threshold)
+        self.audio_threshold_label.setText(f"Порог: {threshold:.4f}")
+
+    def update_audio_level(self):
+        level = self.worker.get_audio_level() if self.worker.isRunning() else 0.0
+        self.audio_meter.set_level(level)
+        text = f"{20.0 * log10(level):.0f} dBFS" if level > 0.0 else "−∞ dBFS"
+        if self.audio_level_label.text() != text:
+            self.audio_level_label.setText(text)
 
     def start_listening(self):
 
@@ -1984,6 +2104,8 @@ class MainWindow(QWidget):
 
     def on_finished(self):
 
+        self.audio_meter.set_level(0.0)
+        self.audio_level_label.setText("−∞ dBFS")
         self.remove_live_card()
 
         self.start_button.setEnabled(True)

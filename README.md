@@ -50,6 +50,8 @@ Open one ChatGPT desktop window and select a conversation. Click `В ChatGPT` on
 
 To send several transcript cards together, click `Выбрать`, check the desired cards, and click `В ChatGPT (N)`. The selected text is combined in chronological order into one message. The same auto-send setting applies.
 
+The live audio meter shows the input RMS level in dBFS and marks the configured speech-detection threshold. It measures captured sound independently of transcription progress.
+
 ## Privacy
 
 Audio transcription runs locally. An internet connection is needed for the initial model download; no audio is sent to a transcription API. Transcript history is stored locally and can be cleared in the app. Only record audio when you have permission to do so.

@@ -8,6 +8,7 @@ from queue import Queue, Empty
 from collections import deque
 from threading import Event, Lock
 from math import gcd
+from time import monotonic
 
 
 # ==================================================
@@ -66,6 +67,9 @@ class Transcriber(QThread):
 
         self.stop_event = Event()
         self.queue_lock = Lock()
+        self.level_lock = Lock()
+        self.audio_level = 0.0
+        self.audio_level_time = 0.0
 
         self.audio_queue = Queue()
 
@@ -105,6 +109,37 @@ class Transcriber(QThread):
             self.audio_queue = Queue()
 
             self.stop_event.clear()
+
+        self.reset_audio_level()
+
+    def reset_audio_level(self):
+        with self.level_lock:
+            self.audio_level = 0.0
+            self.audio_level_time = 0.0
+
+    def get_audio_level(self):
+        with self.level_lock:
+            # Do not display a stale level after device loss or silence
+            # when the audio callback is no longer running.
+            if monotonic() - self.audio_level_time > 0.5:
+                return 0.0
+            return self.audio_level
+
+    def measure_audio_level(self, data, channels):
+        # Measure the same mono PCM signal used by speech detection,
+        # directly in the capture callback, not the recognition queue.
+        if not data:
+            return
+        samples = np.frombuffer(data, dtype=np.int16).astype(np.float32)
+        if channels > 1:
+            samples = samples.reshape(-1, channels).mean(axis=1)
+        if not samples.size:
+            return
+        samples /= 32768.0
+        level = float(np.sqrt(np.mean(samples ** 2)))
+        with self.level_lock:
+            self.audio_level = level
+            self.audio_level_time = monotonic()
 
     # ==================================================
     # ПРИНУДИТЕЛЬНОЕ ЗАВЕРШЕНИЕ ФРАЗЫ
@@ -448,6 +483,8 @@ class Transcriber(QThread):
 
                     self.audio_queue.put(data)
 
+                self.measure_audio_level(data, channels)
+
                 return (
                     None,
                     pyaudio.paContinue
@@ -695,6 +732,7 @@ class Transcriber(QThread):
 
                 pa.terminate()
 
+            self.reset_audio_level()
             self.preview.emit("")
 
             self.status.emit(
