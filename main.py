@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from transcriber import Transcriber
-from chatgpt_bridge import paste_into_chatgpt
+from chatgpt_worker import ChatGPTWorker
 from audio_queue import adaptive_preview_interval
 
 
@@ -722,7 +722,8 @@ class MessageCard(QFrame):
         self.refresh_style()
 
     def mousePressEvent(self, event):
-        if self.selection_mode and event.button() == Qt.MouseButton.LeftButton:
+        if (self.selection_mode and self.selection_box.isEnabled()
+                and event.button() == Qt.MouseButton.LeftButton):
             self.selection_box.toggle()
             event.accept()
             return
@@ -920,6 +921,8 @@ class MainWindow(QWidget):
         self.follow_bottom = True
 
         self.closing = False
+        self.chatgpt_busy = False
+        self.chatgpt_job = None
 
         self.removed_height = 0
 
@@ -930,6 +933,10 @@ class MainWindow(QWidget):
         self.setup_scrolling()
 
         self.worker = Transcriber()
+        self.chatgpt_worker = ChatGPTWorker(self)
+        self.chatgpt_worker.completed.connect(self.on_chatgpt_completed)
+        self.chatgpt_worker.finished.connect(self.on_chatgpt_thread_finished)
+        self.chatgpt_worker.start()
 
         # Poll only the latest capture level, without queuing UI events
         # for every audio block while the GUI is busy.
@@ -1080,6 +1087,13 @@ class MainWindow(QWidget):
         self.reset_selection_button.setEnabled(False)
         root.addWidget(self.selection_panel)
         self.selection_panel.hide()
+
+        self.chatgpt_status_label = QLabel("ChatGPT: передача текста…")
+        self.chatgpt_status_label.setStyleSheet(
+            "color: #a9cbe5; font-size: 12px; padding: 3px 5px;"
+        )
+        self.chatgpt_status_label.hide()
+        root.addWidget(self.chatgpt_status_label)
 
         # Индикатор входного звука
         audio_panel = QFrame()
@@ -1268,6 +1282,13 @@ class MainWindow(QWidget):
     def register_selection(self, card):
         card.set_selection_mode(self.selection_mode)
         card.selection_box.toggled.connect(self.update_selection)
+        self.update_card_transfer_controls(card)
+
+    def update_card_transfer_controls(self, card):
+        enabled = not self.chatgpt_busy and not self.closing
+        card.chatgpt_button.setEnabled(enabled)
+        card.copy_button.setEnabled(enabled)
+        card.selection_box.setEnabled(enabled)
 
     def selected_cards(self):
         return [
@@ -1279,8 +1300,9 @@ class MainWindow(QWidget):
         count = len(self.selected_cards()) if self.selection_mode else 0
         self.selection_count.setText(f"Выбрано: {count}")
         self.send_selected_button.setText(f"В ChatGPT ({count})")
-        self.send_selected_button.setEnabled(count > 0)
-        self.reset_selection_button.setEnabled(count > 0)
+        enabled = count > 0 and not self.chatgpt_busy and not self.closing
+        self.send_selected_button.setEnabled(enabled)
+        self.reset_selection_button.setEnabled(enabled)
 
     def clear_selection(self):
         for card in self.all_cards():
@@ -1302,38 +1324,68 @@ class MainWindow(QWidget):
         self.update_selection()
         self.schedule_layout()
 
-    def send_text_to_chatgpt(self, text):
+    def set_chatgpt_busy(self, busy):
+        self.chatgpt_busy = busy
+        self.chatgpt_status_label.setVisible(busy)
+        enabled = not busy and not self.closing
+        self.selection_button.setEnabled(enabled)
+        self.copy_all_button.setEnabled(enabled)
+        self.clear_button.setEnabled(enabled)
+        for card in self.all_cards():
+            self.update_card_transfer_controls(card)
+        self.update_selection()
+        self.schedule_layout()
+
+    def send_text_to_chatgpt(self, text, selected=False):
         text = text.strip()
-        if not text:
+        if not text or self.chatgpt_busy or self.closing:
             return False
 
-        QApplication.clipboard().setText(text)
-        try:
-            auto_send = self.settings.value(
-                "chatgpt_auto_send", False, type=bool
-            )
-            paste_into_chatgpt(
-                text, int(self.winId()), auto_send=auto_send
-            )
-            return True
-        except Exception as e:
-            QMessageBox.warning(
-                self,
-                "ChatGPT",
-                f"{e}\n\nТекст сохранён в буфере обмена. "
-                "Его можно вставить вручную."
-            )
-            return False
+        # Read settings and native window handle only in the GUI thread.
+        # The background job owns an immutable snapshot of the selected text.
+        auto_send = self.settings.value(
+            "chatgpt_auto_send", False, type=bool
+        )
+        owner_hwnd = int(self.winId())
+        self.chatgpt_job = (text, selected)
+        self.set_chatgpt_busy(True)
+        self.chatgpt_worker.submit(text, owner_hwnd, auto_send)
+        return True
+
+    def on_chatgpt_completed(self, error):
+        # Queued Qt signal: all widgets and Qt clipboard access stay here.
+        job = self.chatgpt_job
+        self.chatgpt_job = None
+        if job is None:
+            self.set_chatgpt_busy(False)
+            return
+
+        text, selected = job
+        if not error and selected:
+            self.clear_selection()
+        self.set_chatgpt_busy(False)
+
+        if error:
+            QApplication.clipboard().setText(text)
+            if not self.closing:
+                QMessageBox.warning(
+                    self,
+                    "ChatGPT",
+                    f"{error}\n\nТекст сохранён в буфере обмена. "
+                    "Его можно вставить вручную."
+                )
+
+    def on_chatgpt_thread_finished(self):
+        if self.closing:
+            QTimer.singleShot(0, self.close)
 
     def send_selected(self):
-        # Card list order is chronological, independent of selection order.
-        # Take a snapshot of the live text at the time of the click.
+        # Keep chronological order, snapshot live text at the click.
         text = "\n\n".join(
             card.body.text().strip()
             for card in self.selected_cards()
         )
-        if text and self.send_text_to_chatgpt(text):
-            self.clear_selection()
+        self.send_text_to_chatgpt(text, selected=True)
 
     def setup_scrolling(self):
 
@@ -2163,13 +2215,13 @@ class MainWindow(QWidget):
         self.update_queue_status()
         self.remove_live_card()
 
-        self.start_button.setEnabled(True)
+        self.start_button.setEnabled(not self.closing)
 
         self.stop_button.setEnabled(False)
 
         self.split_button.setEnabled(False)
 
-        self.settings_button.setEnabled(True)
+        self.settings_button.setEnabled(not self.closing)
 
         if self.closing:
 
@@ -2207,24 +2259,29 @@ class MainWindow(QWidget):
         )
 
     def closeEvent(self, event):
+        # Do not destroy a running QThread, or its native window handle,
+        # while the ChatGPT worker is using it. Both finished signals
+        # re-enter close() after their respective workers have stopped.
+        if not self.closing:
+            self.closing = True
+            self.start_button.setEnabled(False)
+            self.settings_button.setEnabled(False)
+            self.set_chatgpt_busy(self.chatgpt_busy)
+            self.chatgpt_worker.shutdown()
 
         if self.worker.isRunning():
-
-            self.closing = True
-
-            self.stop_listening()
-
+            if not self.worker.stop_event.is_set():
+                self.stop_listening()
             event.ignore()
+            return
 
-        else:
+        if self.chatgpt_worker.isRunning():
+            event.ignore()
+            return
 
-            self.save_history()
-
-            QApplication.instance().removeEventFilter(
-                self
-            )
-
-            event.accept()
+        self.save_history()
+        QApplication.instance().removeEventFilter(self)
+        event.accept()
 
 
 # ==================================================

@@ -220,6 +220,21 @@ def paste_into_chatgpt(text, owner_hwnd, auto_send=False):
     if not composer_has_focus():
         raise RuntimeError("Фокус поля ввода ChatGPT потерян.")
 
+    # Check that no other application replaced the clipboard while UIA
+    # was locating the editor. This cannot eliminate every OS-level race.
+    try:
+        win32clipboard.OpenClipboard(owner_hwnd)
+        try:
+            if win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT) != text:
+                raise RuntimeError("Буфер обмена изменился. Передача отменена.")
+        finally:
+            win32clipboard.CloseClipboard()
+    except Exception as e:
+        raise RuntimeError(f"Не удалось подтвердить текст в буфере: {e}") from e
+
+    if not composer_has_focus():
+        raise RuntimeError("Фокус поля ввода ChatGPT потерян.")
+
     # Send virtual-key Ctrl+V instead of a Unicode packet for the letter V.
     # Only send Enter if explicitly enabled and the inserted text is verified.
     win32api.keybd_event(win32con.VK_CONTROL, 0, 0, 0)
