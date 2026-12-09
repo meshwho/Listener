@@ -26,7 +26,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QFormLayout,
     QComboBox,
-    QCheckBox,
     QSpinBox,
     QDoubleSpinBox,
     QDialogButtonBox,
@@ -41,102 +40,240 @@ from chatgpt_bridge import paste_into_chatgpt
 
 STYLE = """
 QWidget {
-    background-color: #141414;
-    color: #eeeeee;
+    background-color: #191919;
+    color: #ededed;
     font-family: "Segoe UI";
-    font-size: 14px;
+    font-size: 13px;
+}
+
+QLabel {
+    background: transparent;
 }
 
 QPushButton {
     background-color: #292929;
-    border: 1px solid #383838;
-    border-radius: 8px;
-    padding: 9px 12px;
+    border: 1px solid #3a3a3a;
+    border-radius: 7px;
+    padding: 8px 12px;
+    color: #ededed;
 }
 
 QPushButton:hover {
-    background-color: #3a3a3a;
+    background-color: #343434;
+    border-color: #505050;
+}
+
+QPushButton:pressed {
+    background-color: #242424;
+}
+
+QPushButton:focus {
+    border-color: #729bc0;
 }
 
 QPushButton:disabled {
-    background-color: #252525;
-    color: #666666;
+    background-color: #222222;
+    border-color: #2c2c2c;
+    color: #777777;
 }
 
-QPushButton#start {
-    background-color: #18794e;
-    border: none;
-    font-weight: bold;
+QPushButton#start,
+QPushButton#sendSelected {
+    background-color: #22754e;
+    border-color: #368861;
+    font-weight: 600;
 }
 
-QPushButton#start:hover {
-    background-color: #21945f;
+QPushButton#start:hover,
+QPushButton#sendSelected:hover {
+    background-color: #2a895d;
+    border-color: #469c72;
 }
 
 QPushButton#stop {
-    background-color: #a83232;
-    border: none;
+    background-color: #893a40;
+    border-color: #a24a50;
 }
 
 QPushButton#stop:hover {
-    background-color: #c43c3c;
+    background-color: #a1444b;
 }
 
 QPushButton#split {
-    background-color: #24569b;
-    border: none;
+    background-color: #293f55;
+    border-color: #3f5871;
 }
 
 QPushButton#split:hover {
-    background-color: #326dba;
-}
-
-QPushButton#split:pressed {
-    background-color: #1b437a;
+    background-color: #354f69;
 }
 
 QPushButton#start:disabled,
 QPushButton#stop:disabled,
-QPushButton#split:disabled {
-    background-color: #252525;
-    color: #666666;
+QPushButton#split:disabled,
+QPushButton#sendSelected:disabled {
+    background-color: #222222;
+    border-color: #303030;
+    color: #737373;
 }
 
-QFrame#message {
-    background-color: #252525;
+QPushButton#selectionMode {
+    min-width: 66px;
+}
+
+QPushButton#selectionMode:checked {
+    background-color: #294359;
+    border-color: #527b9e;
+    color: #e5f1ff;
+}
+
+QPushButton#selectionMode:checked:hover {
+    background-color: #35546e;
+}
+
+QPushButton#copyMessage,
+QPushButton#chatgptButton {
+    font-size: 12px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    background-color: #303030;
+    border-color: #404040;
+}
+
+QPushButton#copyMessage:hover {
+    background-color: #3b3b3b;
+}
+
+QPushButton#chatgptButton {
+    color: #b6e6c9;
+    background-color: #253b31;
+    border-color: #355b46;
+}
+
+QPushButton#chatgptButton:hover {
+    background-color: #30513d;
+    border-color: #538766;
+}
+
+QPushButton#latest {
+    font-size: 12px;
+    padding: 5px 9px;
+}
+
+QPushButton#autoSendToggle {
+    min-width: 68px;
+    padding: 6px 10px;
     border-radius: 12px;
+}
+
+QPushButton#autoSendToggle:checked {
+    background-color: #22754e;
+    border-color: #4d9b71;
+}
+
+QFrame#headerPanel {
+    background-color: #1d1d1d;
+    border: 1px solid #303030;
+    border-radius: 10px;
+}
+
+QFrame#footerPanel,
+QFrame#selectionPanel {
+    background-color: #202020;
+    border: 1px solid #343434;
+    border-radius: 10px;
+}
+
+QFrame#selectionPanel {
+    border-color: #405a70;
+    background-color: #222c35;
+}
+
+QFrame#message,
+QFrame#liveFrame,
+QFrame#selectedMessage,
+QFrame#selectedLiveFrame {
+    border: 1px solid #353535;
+    border-radius: 10px;
+    background-color: #252525;
+}
+
+QFrame#message:hover {
+    background-color: #2b2b2b;
+    border-color: #494949;
 }
 
 QFrame#liveFrame {
-    background-color: #182820;
-    border: 1px solid #29754a;
-    border-radius: 12px;
+    background-color: #202c25;
+    border-color: #42684e;
 }
 
-QFrame#message QLabel,
-QFrame#liveFrame QLabel {
-    background-color: transparent;
-    border: none;
+QFrame#liveFrame:hover {
+    background-color: #26372c;
+    border-color: #639372;
+}
+
+QFrame#selectedMessage,
+QFrame#selectedLiveFrame {
+    background-color: #293b4a;
+    border-color: #648fb2;
+}
+
+QFrame#selectedMessage:hover,
+QFrame#selectedLiveFrame:hover {
+    background-color: #304657;
+    border-color: #88afd1;
+}
+
+QFrame#selectedLiveFrame {
+    border-color: #78ae8b;
+}
+
+QPushButton#selectMessage {
+    background-color: #1b1b1b;
+    border: 2px solid #9ba4ac;
+    border-radius: 12px;
+    padding: 0px;
+    color: #ffffff;
+    font-family: "Segoe UI Symbol";
+    font-size: 15px;
+    font-weight: 600;
+}
+
+QPushButton#selectMessage:hover {
+    background-color: #36495a;
+    border-color: #b8d1e8;
+}
+
+QPushButton#selectMessage:checked {
+    background-color: #6ba1cd;
+    border-color: #92c1e6;
+    color: #101b25;
+}
+
+QPushButton#selectMessage:focus {
+    border-color: #d1e7fa;
 }
 
 QScrollArea {
     border: none;
+    background-color: #191919;
 }
 
 QScrollBar:vertical {
-    background: #141414;
-    width: 8px;
-    margin: 0px;
+    background: transparent;
+    width: 9px;
+    margin: 2px 0px;
 }
 
 QScrollBar::handle:vertical {
-    background: #484848;
+    background: #515151;
     border-radius: 4px;
-    min-height: 25px;
+    min-height: 28px;
 }
 
 QScrollBar::handle:vertical:hover {
-    background: #666666;
+    background: #727272;
 }
 
 QScrollBar::add-line:vertical,
@@ -150,66 +287,34 @@ QScrollBar::sub-page:vertical {
 }
 
 QComboBox, QSpinBox, QDoubleSpinBox {
-    background: #252525;
-    border: 1px solid #444444;
-    padding: 7px;
-    border-radius: 6px;
-}
-
-QPushButton#copyMessage {
-    font-size: 11px;
-    padding: 4px 8px;
-}
-
-QPushButton#chatgptButton {
-    background-color: #18794e;
-    border: none;
-    font-size: 11px;
-    padding: 4px 8px;
-}
-
-QPushButton#chatgptButton:hover {
-    background-color: #21945f;
-}
-
-QPushButton#sendSelected {
-    background-color: #18794e;
-    border: none;
-}
-
-QPushButton#sendSelected:hover {
-    background-color: #21945f;
-}
-
-QPushButton#sendSelected:disabled {
     background-color: #252525;
-    color: #666666;
+    border: 1px solid #434343;
+    padding: 7px 9px;
+    border-radius: 6px;
+    color: #ededed;
 }
 
-QPushButton#selectionMode:checked {
-    background-color: #24569b;
+QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {
+    border-color: #666666;
 }
 
-QCheckBox#selectMessage {
-    background-color: transparent;
-    spacing: 0px;
+QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
+    border-color: #729bc0;
 }
 
-QPushButton#autoSendToggle {
-    min-width: 68px;
-    padding: 5px 10px;
-    border-radius: 12px;
-    background-color: #343434;
+QComboBox QAbstractItemView {
+    background-color: #282828;
+    border: 1px solid #494949;
+    selection-background-color: #304657;
+    selection-color: #ffffff;
 }
 
-QPushButton#autoSendToggle:checked {
-    background-color: #18794e;
-    border: 1px solid #21945f;
+QDialog {
+    background-color: #1d1d1d;
 }
 
-QPushButton#latest {
-    font-size: 12px;
-    padding: 5px 10px;
+QDialogButtonBox QPushButton {
+    min-width: 80px;
 }
 """
 
@@ -468,10 +573,10 @@ class MessageCard(QFrame):
         self.card_layout = QVBoxLayout(self)
 
         self.card_layout.setContentsMargins(
-            14, 10, 14, 12
+            14, 12, 14, 13
         )
 
-        self.card_layout.setSpacing(7)
+        self.card_layout.setSpacing(8)
 
         self.header = QHBoxLayout()
 
@@ -480,8 +585,16 @@ class MessageCard(QFrame):
         )
 
         self.title_label = QLabel()
-        self.selection_box = QCheckBox()
+        self.title_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        # A checkable button draws an explicit checkmark independently of
+        # the platform's checkbox indicator theme.
+        self.selection_mode = False
+        self.selection_box = QPushButton("")
+        self.selection_box.setCheckable(True)
+        self.selection_box.setFixedSize(24, 24)
+        self.selection_box.setCursor(Qt.CursorShape.PointingHandCursor)
         self.selection_box.setObjectName("selectMessage")
+        self.selection_box.toggled.connect(self.update_selection_visual)
         self.selection_box.setToolTip("Выбрать сообщение")
         self.selection_box.setAccessibleName("Выбрать сообщение")
         self.selection_box.hide()
@@ -506,6 +619,7 @@ class MessageCard(QFrame):
         )
         self.chatgpt_button.clicked.connect(self.send_to_chatgpt)
 
+        self.header.setSpacing(8)
         self.header.addWidget(self.selection_box)
         self.header.addWidget(self.title_label)
         self.header.addStretch()
@@ -530,7 +644,7 @@ class MessageCard(QFrame):
         )
 
         self.body.setStyleSheet(
-            "font-size: 15px;"
+            "font-size: 14px; color: #eeeeee;"
         )
 
         self.card_layout.addLayout(self.header)
@@ -562,7 +676,7 @@ class MessageCard(QFrame):
         )
 
         self.title_label.setStyleSheet(
-            "color: #5cdb95; font-size: 12px;"
+            "color: #9bd5af; font-size: 12px; font-weight: 600;"
         )
 
         self.refresh_style()
@@ -576,7 +690,7 @@ class MessageCard(QFrame):
         self.title_label.setText(timestamp)
 
         self.title_label.setStyleSheet(
-            "color: #999999; font-size: 12px;"
+            "color: #aaaaaa; font-size: 12px;"
         )
 
         self.set_text(text)
@@ -584,14 +698,29 @@ class MessageCard(QFrame):
         self.refresh_style()
 
     def refresh_style(self):
-
+        selected = self.selection_mode and self.selection_box.isChecked()
+        if selected:
+            name = "selectedLiveFrame" if self.live else "selectedMessage"
+        else:
+            name = "liveFrame" if self.live else "message"
+        self.setObjectName(name)
         self.style().unpolish(self)
-
         self.style().polish(self)
-
         self.updateGeometry()
-
         self.update()
+
+    def update_selection_visual(self, *_):
+        self.selection_box.setText(
+            "✓" if self.selection_box.isChecked() else ""
+        )
+        self.refresh_style()
+
+    def mousePressEvent(self, event):
+        if self.selection_mode and event.button() == Qt.MouseButton.LeftButton:
+            self.selection_box.toggle()
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
     def copy_text(self):
 
@@ -603,11 +732,26 @@ class MessageCard(QFrame):
         self.window().send_text_to_chatgpt(self.body.text())
 
     def set_selection_mode(self, enabled):
+        self.selection_mode = enabled
         self.selection_box.setVisible(enabled)
         self.copy_button.setVisible(not enabled)
         self.chatgpt_button.setVisible(not enabled)
+        # Let clicks on the text reach the card in selection mode.
+        # Restore ordinary text selection when leaving the mode.
+        self.body.setTextInteractionFlags(
+            Qt.TextInteractionFlag.NoTextInteraction if enabled
+            else Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self.body.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents, enabled
+        )
+        self.setCursor(
+            Qt.CursorShape.PointingHandCursor if enabled
+            else Qt.CursorShape.ArrowCursor
+        )
         if not enabled:
             self.selection_box.setChecked(False)
+        self.update_selection_visual()
         self.card_layout.invalidate()
 
     def fit_height(self, width):
@@ -682,7 +826,7 @@ class MainWindow(QWidget):
 
         self.setWindowTitle("Whisper Live")
 
-        self.resize(720, 780)
+        self.resize(760, 800)
 
         self.setMinimumSize(570, 400)
 
@@ -745,19 +889,25 @@ class MainWindow(QWidget):
         root = QVBoxLayout(self)
 
         root.setContentsMargins(
-            10, 14, 10, 12
+            14, 14, 14, 14
         )
 
-        root.setSpacing(12)
+        root.setSpacing(10)
 
         # Верхняя панель
 
-        header = QHBoxLayout()
+        header_panel = QFrame()
+        header_panel.setObjectName("headerPanel")
+        header = QHBoxLayout(header_panel)
+        header.setContentsMargins(12, 10, 12, 10)
+        header.setSpacing(8)
 
+        title_group = QVBoxLayout()
+        title_group.setSpacing(4)
         title = QLabel("Whisper Live")
 
         title.setStyleSheet(
-            "font-size: 23px; font-weight: bold;"
+            "font-size: 23px; font-weight: 600;"
         )
 
         self.settings_button = QPushButton(
@@ -773,22 +923,15 @@ class MainWindow(QWidget):
         self.selection_button.setCheckable(True)
         self.selection_button.toggled.connect(self.set_selection_mode)
 
-        header.addWidget(title)
+        model_label = QLabel("Large V3 Turbo  ·  CUDA  ·  Local")
+        model_label.setStyleSheet("color: #a5a5a5; font-size: 12px;")
+        title_group.addWidget(title)
+        title_group.addWidget(model_label)
+        header.addLayout(title_group)
         header.addStretch()
         header.addWidget(self.selection_button)
         header.addWidget(self.settings_button)
-
-        root.addLayout(header)
-
-        model_label = QLabel(
-            "Large V3 Turbo  •  CUDA  •  Local inference"
-        )
-
-        model_label.setStyleSheet(
-            "color: #888888;"
-        )
-
-        root.addWidget(model_label)
+        root.addWidget(header_panel)
 
         # Область чата
 
@@ -816,10 +959,10 @@ class MainWindow(QWidget):
         )
 
         self.chat_layout.setContentsMargins(
-            0, 4, 4, 4
+            0, 2, 5, 2
         )
 
-        self.chat_layout.setSpacing(10)
+        self.chat_layout.setSpacing(8)
 
         self.chat_layout.setAlignment(
             Qt.AlignmentFlag.AlignTop
@@ -835,10 +978,13 @@ class MainWindow(QWidget):
 
         root.addWidget(self.scroll, 1)
 
-        self.selection_panel = QWidget()
+        self.selection_panel = QFrame()
+        self.selection_panel.setObjectName("selectionPanel")
         selection_row = QHBoxLayout(self.selection_panel)
-        selection_row.setContentsMargins(0, 0, 0, 0)
+        selection_row.setContentsMargins(12, 9, 12, 9)
+        selection_row.setSpacing(8)
         self.selection_count = QLabel("Выбрано: 0")
+        self.selection_count.setStyleSheet("color: #d7e7f5; font-weight: 600;")
         self.reset_selection_button = QPushButton("Снять выбор")
         self.reset_selection_button.clicked.connect(self.clear_selection)
         self.send_selected_button = QPushButton("В ChatGPT (0)")
@@ -856,6 +1002,8 @@ class MainWindow(QWidget):
         # Строка статуса
 
         status_row = QHBoxLayout()
+        status_row.setContentsMargins(3, 0, 3, 0)
+        status_row.setSpacing(8)
 
         self.status_label = QLabel(
             "Готово к запуску"
@@ -900,7 +1048,11 @@ class MainWindow(QWidget):
 
         # Нижняя панель управления
 
-        controls = QHBoxLayout()
+        footer_panel = QFrame()
+        footer_panel.setObjectName("footerPanel")
+        controls = QHBoxLayout(footer_panel)
+        controls.setContentsMargins(9, 8, 9, 8)
+        controls.setSpacing(6)
 
         self.start_button = QPushButton(
             "Начать"
@@ -971,7 +1123,7 @@ class MainWindow(QWidget):
 
         controls.addWidget(self.clear_button)
 
-        root.addLayout(controls)
+        root.addWidget(footer_panel)
 
     # ==================================================
     # ПРОКРУТКА
@@ -1006,6 +1158,7 @@ class MainWindow(QWidget):
             previous = checkbox.blockSignals(True)
             checkbox.setChecked(False)
             checkbox.blockSignals(previous)
+            card.update_selection_visual()
         self.update_selection()
 
     def set_selection_mode(self, enabled):
