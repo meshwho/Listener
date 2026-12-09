@@ -20,6 +20,7 @@ CPU-only operation is not currently supported.
 3. Launch `WhisperLive.exe`. No separate Python installation is required.
 4. Open Settings (`Настройки`) to choose the audio source, language, transcription mode and history limit.
 5. Click Start (`Начать`). The app checks CUDA and downloads the model if it is missing. Subsequent sessions reuse the local cache.
+   The startup panel displays eight initialization stages, actual byte-based model download progress and completed library checks. GPU loading and test inference show an indeterminate progress animation because those operations do not expose an exact percentage.
 6. Use New phrase (`Новая фраза`) to finish the current message without stopping capture.
 
 If CUDA initialization fails, check the bundled libraries and install or update the [NVIDIA driver](https://www.nvidia.com/Download/index.aspx).

@@ -46,6 +46,7 @@ from faster_whisper import WhisperModel
 from faster_whisper.utils import download_model
 from PySide6.QtCore import QThread, Signal
 from audio_queue import AudioQueue, SPLIT, STOP, adaptive_preview_interval
+from model_download import download_with_progress, model_complete
 
 
 class Transcriber(QThread):
@@ -54,6 +55,7 @@ class Transcriber(QThread):
     preview = Signal(str)
     status = Signal(str)
     error = Signal(str)
+    startup_progress = Signal(int, str, int, str)
 
     def __init__(self):
         super().__init__()
@@ -172,7 +174,11 @@ class Transcriber(QThread):
     # ЗАГРУЗКА МОДЕЛИ
     # ==================================================
 
+    def startup_stage(self, step, title, percent=-1, detail=""):
+        self.startup_progress.emit(step, title, percent, detail)
+
     def check_environment(self):
+        self.startup_stage(1, "Проверка драйвера NVIDIA", 0, "nvcuda.dll")
         self.status.emit("Проверка драйвера NVIDIA и CUDA...")
 
         # Keep loaded DLLs alive for the lifetime of the worker.
@@ -187,13 +193,16 @@ class Transcriber(QThread):
                 f"Подробности: {e}"
             ) from e
 
+        self.startup_stage(1, "Проверка драйвера NVIDIA", 100, "Драйвер найден")
         self.status.emit("Проверка библиотек CUDA и cuDNN...")
 
-        for dll in (
+        for index, dll in enumerate((
             "cublas64_12.dll",
             "cublasLt64_12.dll",
             "cudnn64_9.dll",
-        ):
+        )):
+            self.startup_stage(2, "Проверка библиотек CUDA и cuDNN",
+                               index * 100 // 3, dll)
             bundled = cuda_dir / dll
             try:
                 self.cuda_handles.append(
@@ -207,6 +216,9 @@ class Transcriber(QThread):
                     f"Подробности: {e}"
                 ) from e
 
+        self.startup_stage(2, "Проверка библиотек CUDA и cuDNN", 100,
+                           "3 из 3 библиотек")
+        self.startup_stage(3, "Проверка GPU", -1, "Определение доступных режимов CUDA")
         try:
             count = ctranslate2.get_cuda_device_count()
             if count < 1:
@@ -223,6 +235,8 @@ class Transcriber(QThread):
 
         for compute_type in ("float16", "int8_float16", "int8", "float32"):
             if compute_type in compute_types:
+                self.startup_stage(3, "Проверка GPU", 100,
+                                   f"CUDA · {count} GPU · {compute_type}")
                 return compute_type
 
         raise RuntimeError(
@@ -231,6 +245,7 @@ class Transcriber(QThread):
 
     def load_model(self):
         if self.model is not None:
+            self.startup_stage(7, "Whisper готов", 100, "Модель уже загружена в GPU")
             return
 
         compute_type = self.check_environment()
@@ -238,27 +253,12 @@ class Transcriber(QThread):
             return
 
         model_name = "large-v3-turbo"
-        required_files = (
-            "model.bin",
-            "config.json",
-            "tokenizer.json",
-            "vocabulary.json",
-            "preprocessor_config.json",
-        )
-
-        def complete_model(path):
-            folder = Path(path)
-            return all(
-                (folder / name).is_file()
-                and (folder / name).stat().st_size > 0
-                for name in required_files
-            )
-
+        self.startup_stage(4, "Поиск локальной модели", -1, "Проверка кэша Hugging Face")
         self.status.emit("Поиск локальной модели...")
         model_path = None
         try:
             cached_path = download_model(model_name, local_files_only=True)
-            if complete_model(cached_path):
+            if model_complete(cached_path):
                 model_path = cached_path
         except Exception:
             # A missing or incomplete cache requires a download.
@@ -267,13 +267,23 @@ class Transcriber(QThread):
         if self.stop_event.is_set():
             return
 
+        self.startup_stage(4, "Поиск локальной модели", 100,
+                           "Модель найдена" if model_path else "Требуется загрузка")
+
         if model_path is None:
             self.status.emit(
                 "Скачивание Whisper Large V3 Turbo (около 1,6 ГБ)..."
             )
             try:
-                model_path = download_model(model_name, local_files_only=False)
-                if not complete_model(model_path):
+                model_path = download_with_progress(
+                    lambda percent, detail: self.startup_stage(
+                        5, "Скачивание Whisper Large V3 Turbo", percent, detail
+                    ),
+                    self.stop_event,
+                )
+                if self.stop_event.is_set():
+                    return
+                if not model_path or not model_complete(model_path):
                     raise RuntimeError("Не все файлы модели были скачаны.")
             except Exception as e:
                 if self.stop_event.is_set():
@@ -285,9 +295,14 @@ class Transcriber(QThread):
                     f"Подробности: {e}"
                 ) from e
 
+        else:
+            self.startup_stage(5, "Скачивание модели", 100, "Пропущено: модель в кэше")
+
         if self.stop_event.is_set():
             return
 
+        self.startup_stage(6, "Загрузка модели в GPU", -1,
+                           f"Large V3 Turbo · {compute_type}")
         self.status.emit(f"Загрузка модели в GPU ({compute_type})...")
         try:
             model = WhisperModel(
@@ -302,6 +317,8 @@ class Transcriber(QThread):
 
             # Consume the generator to exercise actual GPU inference,
             # not just model construction. No audio is recorded or sent.
+            self.startup_stage(6, "Загрузка модели в GPU", 100, "Веса загружены")
+            self.startup_stage(7, "Тестирование Whisper", -1, "Проверка распознавания на GPU")
             self.status.emit("Тестирование Whisper...")
             segments, _ = model.transcribe(
                 np.zeros(16000, dtype=np.float32),
@@ -312,6 +329,7 @@ class Transcriber(QThread):
             )
             list(segments)
             self.model = model
+            self.startup_stage(7, "Тестирование Whisper", 100, "Проверка пройдена")
         except Exception as e:
             self.model = None
             if self.stop_event.is_set():
@@ -432,6 +450,8 @@ class Transcriber(QThread):
             if self.stop_event.is_set():
                 return
 
+            self.startup_stage(8, "Подключение аудиоустройства", -1,
+                               "Системный звук" if self.source == "system" else "Микрофон")
             pa = pyaudio.PyAudio()
 
             if self.source == "system":
@@ -510,6 +530,7 @@ class Transcriber(QThread):
             )
 
             stream.start_stream()
+            self.startup_stage(8, "Готово к работе", 100, "Захват звука запущен")
 
             self.status.emit(
                 "Прослушивание..."

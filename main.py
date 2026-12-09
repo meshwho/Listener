@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QComboBox,
     QSpinBox,
+    QProgressBar,
     QDoubleSpinBox,
     QDialogButtonBox,
     QMessageBox,
@@ -184,6 +185,7 @@ QFrame#headerPanel {
 
 QFrame#footerPanel,
 QFrame#audioLevelPanel,
+QFrame#startupPanel,
 QFrame#selectionPanel {
     background-color: #202020;
     border: 1px solid #343434;
@@ -313,6 +315,19 @@ QComboBox QAbstractItemView {
     border: 1px solid #494949;
     selection-background-color: #304657;
     selection-color: #ffffff;
+}
+
+QProgressBar#startupProgress {
+    background-color: #191919;
+    border: 1px solid #3c3c3c;
+    border-radius: 5px;
+    min-height: 10px;
+    max-height: 10px;
+}
+
+QProgressBar#startupProgress::chunk {
+    background-color: #6ba1cd;
+    border-radius: 4px;
 }
 
 QDialog {
@@ -933,6 +948,10 @@ class MainWindow(QWidget):
         self.setup_scrolling()
 
         self.worker = Transcriber()
+        self.worker.startup_progress.connect(self.update_startup_progress)
+        self.startup_hide_timer = QTimer(self)
+        self.startup_hide_timer.setSingleShot(True)
+        self.startup_hide_timer.timeout.connect(self.startup_panel.hide)
         self.chatgpt_worker = ChatGPTWorker(self)
         self.chatgpt_worker.completed.connect(self.on_chatgpt_completed)
         self.chatgpt_worker.finished.connect(self.on_chatgpt_thread_finished)
@@ -1094,6 +1113,34 @@ class MainWindow(QWidget):
         )
         self.chatgpt_status_label.hide()
         root.addWidget(self.chatgpt_status_label)
+
+        self.startup_panel = QFrame()
+        self.startup_panel.setObjectName("startupPanel")
+        startup_layout = QVBoxLayout(self.startup_panel)
+        startup_layout.setContentsMargins(12, 9, 12, 9)
+        startup_layout.setSpacing(5)
+        startup_row = QHBoxLayout()
+        self.startup_title = QLabel("Подготовка к запуску")
+        self.startup_title.setStyleSheet("font-weight: 600; color: #d7e7f5;")
+        self.startup_counter = QLabel("Этап 1 / 8")
+        self.startup_counter.setStyleSheet("color: #a5a5a5; font-size: 12px;")
+        self.startup_percent = QLabel("—")
+        self.startup_percent.setFixedWidth(48)
+        self.startup_percent.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        startup_row.addWidget(self.startup_title, 1)
+        startup_row.addWidget(self.startup_counter)
+        startup_row.addWidget(self.startup_percent)
+        self.startup_bar = QProgressBar()
+        self.startup_bar.setObjectName("startupProgress")
+        self.startup_bar.setTextVisible(False)
+        self.startup_detail = QLabel("")
+        self.startup_detail.setWordWrap(True)
+        self.startup_detail.setStyleSheet("color: #aaaaaa; font-size: 12px;")
+        startup_layout.addLayout(startup_row)
+        startup_layout.addWidget(self.startup_bar)
+        startup_layout.addWidget(self.startup_detail)
+        root.addWidget(self.startup_panel)
+        self.startup_panel.hide()
 
         # Индикатор входного звука
         audio_panel = QFrame()
@@ -2136,6 +2183,23 @@ class MainWindow(QWidget):
         if self.audio_dropped_label.text() != warning:
             self.audio_dropped_label.setText(warning)
 
+    def update_startup_progress(self, step, title, percent, detail):
+        if self.worker.stop_event.is_set() or self.closing:
+            return
+        self.startup_panel.show()
+        self.startup_title.setText(title)
+        self.startup_counter.setText(f"Этап {step} / 8")
+        self.startup_detail.setText(detail)
+        if percent < 0:
+            self.startup_bar.setRange(0, 0)
+            self.startup_percent.setText("—")
+        else:
+            self.startup_bar.setRange(0, 100)
+            self.startup_bar.setValue(percent)
+            self.startup_percent.setText(f"{percent}%")
+        if step == 8 and percent == 100:
+            self.startup_hide_timer.start(1000)
+
     def start_listening(self):
 
         if self.worker.isRunning():
@@ -2195,6 +2259,8 @@ class MainWindow(QWidget):
 
         self.settings_button.setEnabled(False)
 
+        self.startup_hide_timer.stop()
+        self.update_startup_progress(1, "Подготовка к запуску", -1, "")
         self.worker.start()
         self.update_queue_status()
 
@@ -2205,11 +2271,19 @@ class MainWindow(QWidget):
         self.split_button.setEnabled(False)
 
         self.update_status("Остановка...")
+        self.startup_hide_timer.stop()
+        if self.startup_panel.isVisible():
+            self.startup_title.setText("Остановка…")
+            self.startup_detail.setText("Ожидание завершения текущей операции")
+            self.startup_bar.setRange(0, 0)
+            self.startup_percent.setText("—")
 
         self.worker.stop()
 
     def on_finished(self):
 
+        self.startup_hide_timer.stop()
+        self.startup_panel.hide()
         self.audio_meter.set_level(0.0)
         self.audio_level_label.setText("−∞ dBFS")
         self.update_queue_status()

@@ -6,3 +6,5 @@ scipy
 pywinauto
 psutil
 pywin32
+huggingface_hub>=1.1.7,<2
+tqdm
