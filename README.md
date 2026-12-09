@@ -48,6 +48,8 @@ To build a Windows executable, install PyInstaller (`pip install pyinstaller`) a
 
 Open one ChatGPT desktop window and select a conversation. Click `В ChatGPT` on a transcript card to paste its text into the composer. By default, review and send the message yourself. Enable `ChatGPT: сразу отправлять сообщение` in Settings to automatically submit after the app verifies the inserted text. If verification fails, send manually. If the composer cannot be detected, the text remains on the clipboard for manual paste. This is experimental Windows UI automation; compatibility depends on the ChatGPT app version. No API key is required. Text sent to ChatGPT is handled by that service.
 
+To send several transcript cards together, click `Выбрать`, check the desired cards, and click `В ChatGPT (N)`. The selected text is combined in chronological order into one message. The same auto-send setting applies.
+
 ## Privacy
 
 Audio transcription runs locally. An internet connection is needed for the initial model download; no audio is sent to a transcription API. Transcript history is stored locally and can be cleared in the app. Only record audio when you have permission to do so.

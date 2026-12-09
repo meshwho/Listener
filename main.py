@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QFormLayout,
     QComboBox,
+    QCheckBox,
     QSpinBox,
     QDoubleSpinBox,
     QDialogButtonBox,
@@ -169,6 +170,29 @@ QPushButton#chatgptButton {
 
 QPushButton#chatgptButton:hover {
     background-color: #21945f;
+}
+
+QPushButton#sendSelected {
+    background-color: #18794e;
+    border: none;
+}
+
+QPushButton#sendSelected:hover {
+    background-color: #21945f;
+}
+
+QPushButton#sendSelected:disabled {
+    background-color: #252525;
+    color: #666666;
+}
+
+QPushButton#selectionMode:checked {
+    background-color: #24569b;
+}
+
+QCheckBox#selectMessage {
+    background-color: transparent;
+    spacing: 0px;
 }
 
 QPushButton#autoSendToggle {
@@ -456,6 +480,11 @@ class MessageCard(QFrame):
         )
 
         self.title_label = QLabel()
+        self.selection_box = QCheckBox()
+        self.selection_box.setObjectName("selectMessage")
+        self.selection_box.setToolTip("Выбрать сообщение")
+        self.selection_box.setAccessibleName("Выбрать сообщение")
+        self.selection_box.hide()
 
         self.copy_button = QPushButton(
             "Копировать"
@@ -477,6 +506,7 @@ class MessageCard(QFrame):
         )
         self.chatgpt_button.clicked.connect(self.send_to_chatgpt)
 
+        self.header.addWidget(self.selection_box)
         self.header.addWidget(self.title_label)
         self.header.addStretch()
         self.header.addWidget(self.copy_button)
@@ -570,28 +600,15 @@ class MessageCard(QFrame):
         )
 
     def send_to_chatgpt(self):
-        text = self.body.text().strip()
-        if not text:
-            return
+        self.window().send_text_to_chatgpt(self.body.text())
 
-        QApplication.clipboard().setText(text)
-
-        try:
-            auto_send = self.window().settings.value(
-                "chatgpt_auto_send", False, type=bool
-            )
-            paste_into_chatgpt(
-                text,
-                int(self.window().winId()),
-                auto_send=auto_send
-            )
-        except Exception as e:
-            QMessageBox.warning(
-                self,
-                "ChatGPT",
-                f"{e}\n\nТекст сохранён в буфере обмена. "
-                "Его можно вставить вручную."
-            )
+    def set_selection_mode(self, enabled):
+        self.selection_box.setVisible(enabled)
+        self.copy_button.setVisible(not enabled)
+        self.chatgpt_button.setVisible(not enabled)
+        if not enabled:
+            self.selection_box.setChecked(False)
+        self.card_layout.invalidate()
 
     def fit_height(self, width):
 
@@ -679,6 +696,7 @@ class MainWindow(QWidget):
         self.cards = []
 
         self.live_card = None
+        self.selection_mode = False
 
         self.follow_bottom = True
 
@@ -750,8 +768,14 @@ class MainWindow(QWidget):
             self.open_settings
         )
 
+        self.selection_button = QPushButton("Выбрать")
+        self.selection_button.setObjectName("selectionMode")
+        self.selection_button.setCheckable(True)
+        self.selection_button.toggled.connect(self.set_selection_mode)
+
         header.addWidget(title)
         header.addStretch()
+        header.addWidget(self.selection_button)
         header.addWidget(self.settings_button)
 
         root.addLayout(header)
@@ -810,6 +834,24 @@ class MainWindow(QWidget):
         self.scroll.setWidget(self.chat)
 
         root.addWidget(self.scroll, 1)
+
+        self.selection_panel = QWidget()
+        selection_row = QHBoxLayout(self.selection_panel)
+        selection_row.setContentsMargins(0, 0, 0, 0)
+        self.selection_count = QLabel("Выбрано: 0")
+        self.reset_selection_button = QPushButton("Снять выбор")
+        self.reset_selection_button.clicked.connect(self.clear_selection)
+        self.send_selected_button = QPushButton("В ChatGPT (0)")
+        self.send_selected_button.setObjectName("sendSelected")
+        self.send_selected_button.setEnabled(False)
+        self.send_selected_button.clicked.connect(self.send_selected)
+        selection_row.addWidget(self.selection_count)
+        selection_row.addStretch()
+        selection_row.addWidget(self.reset_selection_button)
+        selection_row.addWidget(self.send_selected_button)
+        self.reset_selection_button.setEnabled(False)
+        root.addWidget(self.selection_panel)
+        self.selection_panel.hide()
 
         # Строка статуса
 
@@ -934,6 +976,81 @@ class MainWindow(QWidget):
     # ==================================================
     # ПРОКРУТКА
     # ==================================================
+
+    def all_cards(self):
+        cards = list(self.cards)
+        if self.live_card is not None:
+            cards.append(self.live_card)
+        return cards
+
+    def register_selection(self, card):
+        card.set_selection_mode(self.selection_mode)
+        card.selection_box.toggled.connect(self.update_selection)
+
+    def selected_cards(self):
+        return [
+            card for card in self.all_cards()
+            if card.selection_box.isChecked() and card.body.text().strip()
+        ]
+
+    def update_selection(self, *_):
+        count = len(self.selected_cards()) if self.selection_mode else 0
+        self.selection_count.setText(f"Выбрано: {count}")
+        self.send_selected_button.setText(f"В ChatGPT ({count})")
+        self.send_selected_button.setEnabled(count > 0)
+        self.reset_selection_button.setEnabled(count > 0)
+
+    def clear_selection(self):
+        for card in self.all_cards():
+            checkbox = card.selection_box
+            previous = checkbox.blockSignals(True)
+            checkbox.setChecked(False)
+            checkbox.blockSignals(previous)
+        self.update_selection()
+
+    def set_selection_mode(self, enabled):
+        self.selection_mode = enabled
+        self.selection_button.setText("Отмена" if enabled else "Выбрать")
+        self.selection_panel.setVisible(enabled)
+        if not enabled:
+            self.clear_selection()
+        for card in self.all_cards():
+            card.set_selection_mode(enabled)
+        self.update_selection()
+        self.schedule_layout()
+
+    def send_text_to_chatgpt(self, text):
+        text = text.strip()
+        if not text:
+            return False
+
+        QApplication.clipboard().setText(text)
+        try:
+            auto_send = self.settings.value(
+                "chatgpt_auto_send", False, type=bool
+            )
+            paste_into_chatgpt(
+                text, int(self.winId()), auto_send=auto_send
+            )
+            return True
+        except Exception as e:
+            QMessageBox.warning(
+                self,
+                "ChatGPT",
+                f"{e}\n\nТекст сохранён в буфере обмена. "
+                "Его можно вставить вручную."
+            )
+            return False
+
+    def send_selected(self):
+        # Card list order is chronological, independent of selection order.
+        # Take a snapshot of the live text at the time of the click.
+        text = "\n\n".join(
+            card.body.text().strip()
+            for card in self.selected_cards()
+        )
+        if text and self.send_text_to_chatgpt(text):
+            self.clear_selection()
 
     def setup_scrolling(self):
 
@@ -1344,6 +1461,7 @@ class MainWindow(QWidget):
             )
 
             self.cards.append(card)
+            self.register_selection(card)
 
             self.chat_layout.addWidget(card)
 
@@ -1373,6 +1491,7 @@ class MainWindow(QWidget):
             return
 
         card = self.cards.pop(0)
+        self.update_selection()
 
         if not self.follow_bottom:
 
@@ -1435,6 +1554,7 @@ class MainWindow(QWidget):
                 live=True
             )
 
+            self.register_selection(self.live_card)
             self.chat_layout.addWidget(
                 self.live_card
             )
@@ -1490,11 +1610,13 @@ class MainWindow(QWidget):
                 timestamp=timestamp
             )
 
+            self.register_selection(card)
             self.chat_layout.addWidget(card)
 
         self.cards.append(card)
 
         self.history.append(item)
+        self.update_selection()
 
         self.trim_history()
 
@@ -1512,6 +1634,7 @@ class MainWindow(QWidget):
         card = self.live_card
 
         self.live_card = None
+        self.update_selection()
 
         self.chat_layout.removeWidget(card)
 
@@ -1575,6 +1698,7 @@ class MainWindow(QWidget):
             card.deleteLater()
 
         self.cards.clear()
+        self.clear_selection()
 
         self.removed_height = 0
 
