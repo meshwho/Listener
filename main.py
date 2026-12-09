@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 
 from transcriber import Transcriber
 from chatgpt_bridge import paste_into_chatgpt
+from audio_queue import adaptive_preview_interval
 
 
 STYLE = """
@@ -1083,9 +1084,12 @@ class MainWindow(QWidget):
         # Индикатор входного звука
         audio_panel = QFrame()
         audio_panel.setObjectName("audioLevelPanel")
-        audio_row = QHBoxLayout(audio_panel)
-        audio_row.setContentsMargins(12, 7, 12, 7)
+        audio_layout = QVBoxLayout(audio_panel)
+        audio_layout.setContentsMargins(12, 7, 12, 7)
+        audio_layout.setSpacing(3)
+        audio_row = QHBoxLayout()
         audio_row.setSpacing(10)
+        audio_layout.addLayout(audio_row)
         audio_label = QLabel("Уровень звука")
         audio_label.setStyleSheet("color: #c3c3c3; font-size: 12px;")
         self.audio_meter = AudioLevelMeter()
@@ -1104,6 +1108,25 @@ class MainWindow(QWidget):
         audio_row.addWidget(self.audio_meter, 1)
         audio_row.addWidget(self.audio_level_label)
         audio_row.addWidget(self.audio_threshold_label)
+        queue_row = QHBoxLayout()
+        queue_row.setSpacing(8)
+        self.audio_lag_label = QLabel("Очередь: 0.0 с")
+        self.audio_lag_label.setStyleSheet("color: #a5a5a5; font-size: 12px;")
+        self.audio_lag_label.setToolTip(
+            "Длительность ожидающего аудио без текущей фразы и распознавания."
+        )
+        self.audio_preview_label = QLabel("Live: —")
+        self.audio_preview_label.setStyleSheet("color: #a5a5a5; font-size: 12px;")
+        self.audio_dropped_label = QLabel("")
+        self.audio_dropped_label.setStyleSheet("color: #e27676; font-size: 12px;")
+        self.audio_dropped_label.setToolTip(
+            "Пропуск звука при переполнении. Счётчик сбрасывается при новом запуске."
+        )
+        queue_row.addWidget(self.audio_lag_label)
+        queue_row.addWidget(self.audio_preview_label)
+        queue_row.addStretch()
+        queue_row.addWidget(self.audio_dropped_label)
+        audio_layout.addLayout(queue_row)
         root.addWidget(audio_panel)
 
         # Строка статуса
@@ -2030,6 +2053,36 @@ class MainWindow(QWidget):
         text = f"{20.0 * log10(level):.0f} dBFS" if level > 0.0 else "−∞ dBFS"
         if self.audio_level_label.text() != text:
             self.audio_level_label.setText(text)
+        self.update_queue_status()
+
+    def update_queue_status(self):
+        pending, dropped = self.worker.get_queue_stats()
+        active = self.worker.isRunning()
+        lag = f"Очередь: {pending:.1f} с"
+        color = "#e27676" if pending >= 2.0 - 1e-9 else (
+            "#d7a83f" if pending > 0.3 + 1e-9 else "#a5a5a5"
+        )
+        if self.audio_lag_label.text() != lag:
+            self.audio_lag_label.setText(lag)
+        style = f"color: {color}; font-size: 12px;"
+        if self.audio_lag_label.styleSheet() != style:
+            self.audio_lag_label.setStyleSheet(style)
+        if not active:
+            preview = "Live: —"
+        elif self.worker.stop_event.is_set():
+            preview = "Live: остановка"
+        elif not self.worker.realtime:
+            preview = "Live: выкл."
+        else:
+            interval = adaptive_preview_interval(
+                self.worker.preview_interval, pending
+            )
+            preview = "Live: пауза" if interval is None else f"Live: {interval:.1f} с"
+        if self.audio_preview_label.text() != preview:
+            self.audio_preview_label.setText(preview)
+        warning = f"⚠ Пропущено: {dropped:.1f} с" if dropped > 0 else ""
+        if self.audio_dropped_label.text() != warning:
+            self.audio_dropped_label.setText(warning)
 
     def start_listening(self):
 
@@ -2091,6 +2144,7 @@ class MainWindow(QWidget):
         self.settings_button.setEnabled(False)
 
         self.worker.start()
+        self.update_queue_status()
 
     def stop_listening(self):
 
@@ -2106,6 +2160,7 @@ class MainWindow(QWidget):
 
         self.audio_meter.set_level(0.0)
         self.audio_level_label.setText("−∞ dBFS")
+        self.update_queue_status()
         self.remove_live_card()
 
         self.start_button.setEnabled(True)

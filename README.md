@@ -52,6 +52,8 @@ To send several transcript cards together, click `Выбрать`, check the des
 
 The live audio meter shows the input RMS level in dBFS and marks the configured speech-detection threshold. It measures captured sound independently of transcription progress.
 
+The audio queue is limited to 30 seconds or 300 blocks. Live previews slow down above 0.3 seconds of pending audio and pause at 2 seconds; final transcription continues. Under sustained overload, the oldest pending audio is discarded, phrases are separated across gaps, and the UI reports lost audio. The queue indicator measures pending audio, not end-to-end latency.
+
 ## Privacy
 
 Audio transcription runs locally. An internet connection is needed for the initial model download; no audio is sent to a transcription API. Transcript history is stored locally and can be cleared in the app. Only record audio when you have permission to do so.

@@ -4,7 +4,7 @@ import sys
 import ctypes
 
 from pathlib import Path
-from queue import Queue, Empty
+from queue import Empty
 from collections import deque
 from threading import Event, Lock
 from math import gcd
@@ -45,12 +45,7 @@ import ctranslate2
 from faster_whisper import WhisperModel
 from faster_whisper.utils import download_model
 from PySide6.QtCore import QThread, Signal
-
-
-# Команды для очереди аудиоданных
-
-SPLIT = object()
-STOP = object()
+from audio_queue import AudioQueue, SPLIT, STOP, adaptive_preview_interval
 
 
 class Transcriber(QThread):
@@ -71,7 +66,7 @@ class Transcriber(QThread):
         self.audio_level = 0.0
         self.audio_level_time = 0.0
 
-        self.audio_queue = Queue()
+        self.audio_queue = AudioQueue()
 
         self.source = "system"
         self.language = "uk"
@@ -106,11 +101,14 @@ class Transcriber(QThread):
 
         with self.queue_lock:
 
-            self.audio_queue = Queue()
+            self.audio_queue = AudioQueue()
 
             self.stop_event.clear()
 
         self.reset_audio_level()
+
+    def get_queue_stats(self):
+        return self.audio_queue.stats()
 
     def reset_audio_level(self):
         with self.level_lock:
@@ -154,7 +152,7 @@ class Transcriber(QThread):
                 and not self.stop_event.is_set()
             ):
 
-                self.audio_queue.put(SPLIT)
+                self.audio_queue.put_control(SPLIT)
 
     # ==================================================
     # ОСТАНОВКА
@@ -168,7 +166,7 @@ class Transcriber(QThread):
 
                 self.stop_event.set()
 
-                self.audio_queue.put(STOP)
+                self.audio_queue.put_control(STOP)
 
     # ==================================================
     # ЗАГРУЗКА МОДЕЛИ
@@ -481,7 +479,7 @@ class Transcriber(QThread):
                             pyaudio.paComplete
                         )
 
-                    self.audio_queue.put(data)
+                    self.audio_queue.put_audio(data, frame_count / rate)
 
                 self.measure_audio_level(data, channels)
 
@@ -528,6 +526,7 @@ class Transcriber(QThread):
             silence = 0.0
             duration = 0.0
             last_preview = 0.0
+            expected_sequence = 0
 
             # Завершение текущей фразы и сброс
             # накопленного состояния.
@@ -605,8 +604,13 @@ class Transcriber(QThread):
                 # Преобразование аудиоданных
                 # ------------------------------------------
 
+                # Finalize the previous phrase before crossing an audio gap.
+                if raw.sequence != expected_sequence:
+                    finalize_phrase()
+                expected_sequence = raw.sequence + 1
+
                 audio = np.frombuffer(
-                    raw,
+                    raw.data,
                     dtype=np.int16
                 ).astype(np.float32)
 
@@ -670,6 +674,11 @@ class Transcriber(QThread):
                     else:
                         silence += dt
 
+                    pending_seconds, _ = self.audio_queue.stats()
+                    preview_interval = adaptive_preview_interval(
+                        self.preview_interval, pending_seconds
+                    )
+
                     # Автоматическое завершение
 
                     if (
@@ -687,12 +696,9 @@ class Transcriber(QThread):
 
                         and is_speech
 
-                        and (
-                            duration - last_preview
-                            >= self.preview_interval
-                        )
+                        and preview_interval is not None
 
-                        and self.audio_queue.qsize() <= 3
+                        and duration - last_preview >= preview_interval
 
                         and not self.stop_event.is_set()
 
@@ -732,6 +738,7 @@ class Transcriber(QThread):
 
                 pa.terminate()
 
+            self.audio_queue.clear_pending()
             self.reset_audio_level()
             self.preview.emit("")
 
